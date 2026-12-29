@@ -1,0 +1,22 @@
+{
+  "name": "tongsheng-offline",
+  "private": true,
+  "version": "1.0.0",
+  "description": "同声 · 单文件离线劳动者互助社区原型",
+  "license": "MIT",
+  "repository": "github:albertwangkaibo/tongsheng-offline",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "node tests/check-browser.mjs && node tests/check-offline.mjs && node --test tests/check-interactions.mjs && node tests/check-assembly.mjs && node tests/check-feedback.mjs && node tests/check-community.mjs"
+  },
+  "dependencies": {
+    "preact": "^10.26.0",
+    "lucide-preact": "^0.548.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.60.0"
+  }
+}

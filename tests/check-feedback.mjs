@@ -1,0 +1,111 @@
+import {chromium} from 'playwright-core'
+import {mkdir,readFile} from 'node:fs/promises'
+import {pathToFileURL} from 'node:url'
+import {resolve} from 'node:path'
+import assert from 'node:assert/strict'
+const url=pathToFileURL(resolve('index.html')).href
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true})
+await mkdir('.qa',{recursive:true})
+const errors=[]
+const key='tongsheng.offline.v1'
+const text='能否增加只看不同意见的选项？'
+async function run(width,height){
+  const page=await browser.newPage({offline:true,viewport:{width,height},locale:'zh-CN'})
+  page.setDefaultTimeout(3400)
+  const dialog=page.getByRole('dialog',{name:'用户反馈',exact:true})
+  const click=(name,el=page)=>el.getByRole('button',{name,exact:true}).first().click()
+  const snapshot=async name=>{
+    await page.screenshot({path:'.qa/feedback-'+width+'-'+name+'.png',animations:'disabled'})
+    assert.ok(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)),'width '+width)
+  }
+  const data=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key)
+  page.on('pageerror',err=>errors.push(err.message))
+  page.on('request',r=>{if(!r.url().startsWith('data:')&&!r.url().startsWith('blob:')&&r.url()!==url)errors.push(r.url().slice(0,48))})
+  try{
+    await page.goto(url)
+    await snapshot('home')
+    await click('工友议事')
+    await click('用户反馈')
+    await dialog.waitFor()
+    assert.equal(await dialog.getByLabel('相关栏目').inputValue(),'工友议事')
+    await snapshot('write')
+    await click('功能建议',dialog)
+    const box=dialog.getByRole('textbox')
+    await box.fill('联系我 13800138000')
+    await click('保存反馈',dialog)
+    await dialog.getByText(/个人隐私/).waitFor()
+    await box.fill(text)
+    await click('保存反馈',dialog)
+    await dialog.getByText(text,{exact:true}).waitFor()
+    assert.equal((await data()).posts.length,0)
+    await snapshot('records')
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}))
+    await click('复制这条反馈',dialog)
+    await dialog.getByText(/手动选择/).waitFor()
+    const download=page.waitForEvent('download')
+    await click('导出这条反馈',dialog)
+    const file=await download
+    const raw=await readFile(await file.path(),'utf8')
+    const saved=await data()
+    assert.ok(!raw.includes(saved.alias))
+    assert.equal(JSON.parse(raw).items[0].text,text)
+    await click('标为已处理',dialog)
+    await page.reload()
+    await click('用户反馈')
+    await click('反馈记录',dialog)
+    await dialog.getByText(text,{exact:true}).waitFor()
+    assert.ok((await data()).feedback[0].done)
+    await click('重新打开',dialog)
+    assert.ok(!(await data()).feedback[0].done)
+    await click('删除反馈',dialog)
+    await click('确认删除',dialog)
+    assert.equal((await data()).feedback.length,0)
+    const upload=dialog.locator('input[type=file]')
+    await upload.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('[]')})
+    await dialog.getByRole('alert').waitFor()
+    const attachment={name:'a.json',mimeType:'application/json',buffer:Buffer.from(raw)}
+    await upload.setInputFiles(attachment)
+    await dialog.getByText(text,{exact:true}).waitFor()
+    await upload.setInputFiles(attachment)
+    await dialog.getByText(/没有新增/).waitFor()
+    assert.equal((await data()).feedback.length,1)
+    await click('标为已处理',dialog)
+    await click('写反馈',dialog)
+    await click('界面体验',dialog)
+    await dialog.getByLabel('相关栏目').selectOption('社区广场')
+    await box.fill('夜班下工看手机，希望有深色模式。')
+    await click('关闭',dialog)
+    await click('继续填写',dialog)
+    assert.equal(await box.inputValue(),'夜班下工看手机，希望有深色模式。')
+    await click('保存反馈',dialog)
+    await click('全部',dialog)
+    await snapshot('inbox')
+    await click('待处理',dialog)
+    await dialog.getByLabel('搜索反馈').fill('社区广场')
+    assert.equal(await dialog.locator('article').count(),1)
+    const exportOne=page.waitForEvent('download')
+    await click('导出 1 条',dialog)
+    const selected=JSON.parse(await readFile(await (await exportOne).path(),'utf8'))
+    assert.equal(selected.items.length,1)
+    assert.equal(selected.items[0].type,'界面体验')
+    assert.equal(selected.items[0].area,'社区广场')
+    await click('已处理',dialog)
+    assert.equal(await dialog.locator('article').count(),0)
+    await dialog.getByLabel('搜索反馈').fill('建议')
+    await dialog.getByText(text,{exact:true}).waitFor()
+    await click('关闭',dialog)
+    await click('离线演示')
+    await click('清除本机数据')
+    await click('确认清除')
+    assert.equal(await data(),null)
+    console.log(width+'px · feedback saved, validated, exported, resolved, reopened, deleted, imported, deduplicated and reset')
+  }catch(e){
+    await page.screenshot({path:'.qa/feedback-error.png'})
+    console.log(errors)
+    throw e
+  }finally{await page.close()}
+}
+try{
+  for(const [width,height] of [[1440,940],[390,844],[320,690]])await run(width,height)
+  assert.deepEqual(errors,[])
+}finally{await browser.close()}
