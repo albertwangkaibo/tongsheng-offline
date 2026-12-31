@@ -22,9 +22,10 @@ export function TagEditor({topic,setTopic,city,setCity}){
 export function Discover(){
   const {state,showTag,view,open}=useApp()
   return <section class="discover" aria-label="发现动态">
-    <button class={'city-btn '+(view.city?'active':'')} onClick={()=>open('city')} aria-label="同城">
+    <button class={'city-btn '+(view.city?'active':'')} onClick={()=>open('city')} aria-label="同城" aria-describedby="city-scope">
       <MapPin size={16}/>{view.city||'同城'}<ChevronDown size={13}/>
     </button>
+    <span id="city-scope" hidden>{view.city||'不限城市'}</span>
     <div class="tag-rail">{recentTags(state).map(t=><button class={state.tracked.includes(t)?'tracked':''} onClick={()=>showTag(t)}>#{t}</button>)}</div>
     <button class="tag-more" onClick={()=>open('tags')} aria-label="标签广场"><Tags size={16}/>标签</button>
   </section>
